@@ -1,4 +1,8 @@
-# 1. Grafana の起動を爆速化（SQLite WALモード有効＋外部アップデート確認無効）
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ① Kubernetes プロバイダ ＆ 専用ネームスペース（iot-monitoring）         │
+# │  ├─ 接続先設定 ：ローカルの ~/.kube/config（aws eks update-kubeconfig） │
+# │  └─ 論理分離   ：全ワークロードを iot-monitoring 名前空間へ集約         │
+# └─────────────────────────────────────────────────────────────────────────┘
 terraform {
   required_providers {
     kubernetes = {
@@ -9,7 +13,7 @@ terraform {
 }
 
 provider "kubernetes" {
-  config_path    = "~/.kube/config"
+  config_path = "~/.kube/config"
 }
 
 resource "kubernetes_namespace" "iot" {
@@ -18,8 +22,12 @@ resource "kubernetes_namespace" "iot" {
   }
 }
 
-################################################################################
-################################################################################
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ② Grafana Deployment（可視化ダッシュボード基盤）                        │
+# │  ├─ 起動高速化 ：SQLite WALモード有効化 ＆ 外部アップデート確認の無効化 │
+# │  ├─ リソース   ：requests(128Mi) / limits(256Mi) でメモリ枯渇を防止     │
+# │  └─ 自動構築   ：ConfigMap経由でデータソース・ダッシュボードを自動注入  │
+# └─────────────────────────────────────────────────────────────────────────┘
 resource "kubernetes_deployment" "grafana" {
   metadata {
     name      = "grafana"
@@ -32,7 +40,6 @@ resource "kubernetes_deployment" "grafana" {
         app = "grafana"
       }
     }
-
 
     template {
       metadata {
@@ -55,6 +62,7 @@ resource "kubernetes_deployment" "grafana" {
             name  = "GF_SECURITY_ADMIN_PASSWORD"
             value = "admin"
           }
+          # ── 起動高速化＆オフライン安定化オプション ──
           env {
             name  = "GF_DATABASE_WAL"
             value = "true"
@@ -78,7 +86,7 @@ resource "kubernetes_deployment" "grafana" {
             }
           }
 
-          # ▼ ここから追加（3つのプロビジョニングフォルダをマウント）
+          # ── プロビジョニング用ConfigMapの3フォルダマウント ──
           volume_mount {
             name       = "datasources"
             mount_path = "/etc/grafana/provisioning/datasources"
@@ -113,20 +121,15 @@ resource "kubernetes_deployment" "grafana" {
             name = kubernetes_config_map.grafana_dashboards_json.metadata[0].name
           }
         }
-
-
       }
     }
   }
 }
 
-
-
-
-
-
-################################################################################
-################################################################################
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ③ Grafana Service（AWS CLB/NLB 経由のブラウザ公開窓口）                 │
+# │  └─ type = LoadBalancer により外部ブラウザから :3000 で直接アクセス可能 │
+# └─────────────────────────────────────────────────────────────────────────┘
 resource "kubernetes_service" "grafana" {
   metadata {
     name      = "grafana-svc"
@@ -144,4 +147,3 @@ resource "kubernetes_service" "grafana" {
     }
   }
 }
-

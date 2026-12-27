@@ -1,6 +1,11 @@
-# ==========================================
-# 1. Prometheus (メトリクス収集・保存)
-# ==========================================
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ① Prometheus（メトリクス収集・時系列保存）                              │
+# │  ├─ 収集対象   ：iot-server-metrics-svc:8081 (/metrics) を5秒間隔で取得 │
+# │  ├─ リソース   ：t3.medium(4GB)収容のため、メモリ上限256Mi・保持2h制限   │
+# │  └─ 内部公開   ：ClusterIP (prometheus-svc:9090) でGrafanaへ提供        │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+# ── [1-1] Prometheus スクレイプ設定（5秒間隔でGoサーバーからメトリクス取得） ──
 resource "kubernetes_config_map" "prometheus_config" {
   metadata {
     name      = "prometheus-config"
@@ -18,6 +23,7 @@ resource "kubernetes_config_map" "prometheus_config" {
   }
 }
 
+# ── [1-2] Prometheus Deployment ──
 resource "kubernetes_deployment" "prometheus" {
   metadata {
     name      = "prometheus"
@@ -55,6 +61,7 @@ resource "kubernetes_deployment" "prometheus" {
   }
 }
 
+# ── [1-3] Prometheus Service（Grafanaデータソース参照用） ──
 resource "kubernetes_service" "prometheus" {
   metadata {
     name      = "prometheus-svc"
@@ -69,9 +76,14 @@ resource "kubernetes_service" "prometheus" {
   }
 }
 
-# ==========================================
-# 2. Tempo (OpenTelemetry 分散トレーシング)
-# ==========================================
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ② Tempo（OpenTelemetry 分散トレーシング基盤）                           │
+# │  ├─ 受信窓口   ：OTLP gRPC (:4317) でGoサーバーからトレーススパンを受信 │
+# │  ├─ ストレージ ：検証用途のためローカル一時領域（/tmp/tempo/blocks）へ  │
+# │  └─ 内部公開   ：HTTP検索(:3200) / OTLP受信(:4317) をtempo-svcで公開    │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+# ── [2-1] Tempo 設定ファイル（OTLP gRPC受信＆ローカルストレージ） ──
 resource "kubernetes_config_map" "tempo_config" {
   metadata {
     name      = "tempo-config"
@@ -96,6 +108,7 @@ resource "kubernetes_config_map" "tempo_config" {
   }
 }
 
+# ── [2-2] Tempo Deployment ──
 resource "kubernetes_deployment" "tempo" {
   metadata {
     name      = "tempo"
@@ -134,6 +147,7 @@ resource "kubernetes_deployment" "tempo" {
   }
 }
 
+# ── [2-3] Tempo Service（OTLP受信 ＆ Grafanaクエリ公開） ──
 resource "kubernetes_service" "tempo" {
   metadata {
     name      = "tempo-svc"
@@ -154,9 +168,13 @@ resource "kubernetes_service" "tempo" {
   }
 }
 
-# ==========================================
-# 3. Loki (構造化ログ集約)
-# ==========================================
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ③ Loki（構造化ログ集約・検索エンジン）                                  │
+# │  ├─ 役割       ：PromtailからPushされるJSON構造化ログをインデックス化   │
+# │  └─ 内部公開   ：ClusterIP (loki-svc:3100) でログ受信・Grafana検索提供  │
+# └─────────────────────────────────────────────────────────────────────────┘
+
+# ── [3-1] Loki Deployment ──
 resource "kubernetes_deployment" "loki" {
   metadata {
     name      = "loki"
@@ -186,6 +204,7 @@ resource "kubernetes_deployment" "loki" {
   }
 }
 
+# ── [3-2] Loki Service ──
 resource "kubernetes_service" "loki" {
   metadata {
     name      = "loki-svc"
@@ -200,10 +219,14 @@ resource "kubernetes_service" "loki" {
   }
 }
 
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ④ Promtail（コンテナログ収集エージェント）                              │
+# │  ├─ 収集対象   ：ノードの /var/log/pods から iot-server のログを監視    │
+# │  ├─ パース処理 ：CRIフォーマットを剥がして生のJSONログを抽出            │
+# │  └─ 転送先     ：loki-svc:3100 (/loki/api/v1/push) へリアルタイム送信   │
+# └─────────────────────────────────────────────────────────────────────────┘
 
-# ==========================================
-# 4. Promtail (Podの標準出力ログを Loki へ転送)
-# ==========================================
+# ── [4-1] Promtail スクレイプ設定（iot-server Podの標準出力を抽出） ──
 resource "kubernetes_config_map" "promtail_config" {
   metadata {
     name      = "promtail-config"
@@ -228,6 +251,7 @@ resource "kubernetes_config_map" "promtail_config" {
   }
 }
 
+# ── [4-2] Promtail Deployment（hostPathでノード上のPodログを直接読み取り） ──
 resource "kubernetes_deployment" "promtail" {
   metadata {
     name      = "promtail"
@@ -269,5 +293,3 @@ resource "kubernetes_deployment" "promtail" {
     }
   }
 }
-
-

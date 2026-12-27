@@ -1,4 +1,8 @@
-# 1. データソース自動登録用 ConfigMap (InfluxDB / Prometheus / Loki / Tempo)
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ① データソース自動登録用 ConfigMap（grafana-datasources）               │
+# │  ├─ 読み込み元 ：外部定義ファイル（datasources.yaml）をfile()関数で注入 │
+# │  └─ 登録対象   ：InfluxDB / Prometheus / Loki / Tempo の4種を自動接続   │
+# └─────────────────────────────────────────────────────────────────────────┘
 resource "kubernetes_config_map" "grafana_datasources" {
   metadata {
     name      = "grafana-datasources"
@@ -10,7 +14,11 @@ resource "kubernetes_config_map" "grafana_datasources" {
   }
 }
 
-# 2. ダッシュボード自動読み込み設定用 ConfigMap
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ② ダッシュボードプロバイダ設定用 ConfigMap（grafana-dashboard-provider） │
+# │  ├─ 役割       ：Grafana起動時にJSONファイルを読み込む監視パスを指定    │
+# │  └─ 監視対象   ：/var/lib/grafana/dashboards 配下のJSONを自動ロード     │
+# └─────────────────────────────────────────────────────────────────────────┘
 resource "kubernetes_config_map" "grafana_dashboard_provider" {
   metadata {
     name      = "grafana-dashboard-provider"
@@ -33,7 +41,11 @@ resource "kubernetes_config_map" "grafana_dashboard_provider" {
   }
 }
 
-# 3. 保存した2つのダッシュボードJSONを格納する ConfigMap
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ③ ダッシュボード定義JSON格納用 ConfigMap（grafana-dashboards-json）     │
+# │  ├─ sre-dashboard.json     ：システム健全性（LGTM・レイテンシ）監視画面 │
+# │  └─ factory-dashboard.json ：工場モーター10台の振動・RUL・異常監視画面  │
+# └─────────────────────────────────────────────────────────────────────────┘
 resource "kubernetes_config_map" "grafana_dashboards_json" {
   metadata {
     name      = "grafana-dashboards-json"
@@ -46,4 +58,3 @@ resource "kubernetes_config_map" "grafana_dashboards_json" {
     "factory-dashboard.json" = file("${path.module}/dashboards/factory-dashboard.json")
   }
 }
-

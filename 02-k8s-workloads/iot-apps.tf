@@ -1,4 +1,9 @@
-# 1. クラウド解析サーバー (Deployment v3)
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ① クラウド解析サーバー Deployment（iot-server:v3）                      │
+# │  ├─ イメージ取得 ：ECRから最新イメージ（v3）を常にPull（Always）         │
+# │  ├─ 公開ポート   ：UDP :9000（テレメトリ受信）/ TCP :8081（メトリクス） │
+# │  └─ リソース制限 ：memory 256Mi / cpu 500m（t3.medium内での安定稼働）   │
+# └─────────────────────────────────────────────────────────────────────────┘
 resource "kubernetes_deployment" "iot_server" {
   metadata {
     name      = "iot-server"
@@ -20,7 +25,7 @@ resource "kubernetes_deployment" "iot_server" {
       spec {
         container {
           name              = "iot-server"
-          image             = "778056636793.dkr.ecr.ap-northeast-1.amazonaws.com/iot-server:v3"
+          image             = "https://amazonaws.com"
           image_pull_policy = "Always"
           port {
             container_port = 9000
@@ -42,7 +47,11 @@ resource "kubernetes_deployment" "iot_server" {
   }
 }
 
-# 2. 解析サーバー用 Service (外部エッジからの UDP :9000 受信 + TCP :8081 API)
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ② 外部エッジ受信用 Service（AWS Network Load Balancer / UDP :9000）     │
+# │  ├─ NLB指定      ：アノテーションでUDP通信対応のNLBを自動プロビジョニング │
+# │  └─ セキュリティ ：外部へはデータ受信用のUDP :9000のみを公開            │
+# └─────────────────────────────────────────────────────────────────────────┘
 resource "kubernetes_service" "iot_server" {
   metadata {
     name      = "iot-server-svc"
@@ -66,7 +75,11 @@ resource "kubernetes_service" "iot_server" {
   }
 }
 
-# 追加：Prometheus メトリクス収集用の内部サービス
+# ┌─────────────────────────────────────────────────────────────────────────┐
+# │ ③ Prometheus メトリクス収集用 内部Service（ClusterIP / TCP :8081）      │
+# │  └─ 設計意図 ：監視用API（/metrics, /api/summary）をクラスター内限定に  │
+# │                 隔離し、インターネットからの不正アクセスを遮断          │
+# └─────────────────────────────────────────────────────────────────────────┘
 resource "kubernetes_service" "iot_server_metrics" {
   metadata {
     name      = "iot-server-metrics-svc"

@@ -31,7 +31,13 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// Prometheus カスタムメトリクス定義
+// ┌─────────────────────────────────────────────────────────────────────────┐
+// │ ① Prometheus カスタムメトリクス ＆ ゼロアロケーション用バッファプール   │
+// │  ├─ [1-1] 受信総数・欠損数・解析レイテンシヒストグラムの登録            │
+// │  └─ [1-2] 36バイト受信スライスを再利用する sync.Pool（GC負荷抑制）      │
+// └─────────────────────────────────────────────────────────────────────────┘
+
+// ── [1-1] Prometheus カスタムメトリクス定義 ──
 var (
 	packetsReceivedTotal = promauto.NewCounter(prometheus.CounterOpts{
 		Name: "iot_packets_received_total",
@@ -48,11 +54,18 @@ var (
 	})
 )
 
+// ── [1-2] ゼロアロケーション受信バッファプール ──
 var bufPool = sync.Pool{
 	New: func() any {
 		return make([]byte, protocol.PacketSize)
 	},
 }
+
+// ┌─────────────────────────────────────────────────────────────────────────┐
+// │ データ構造定義：Workerタスク ＆ 最新解析結果キャッシュ（ResultStore）   │
+// │  ├─ PacketTask  ：パケット本体と分散トレース(Span)を運ぶメッセージ      │
+// │  └─ ResultStore ：RWMutexで保護されたスレッドセーフな最新状態ストア     │
+// └─────────────────────────────────────────────────────────────────────────┘
 
 // Workerへ渡すパケットとトレースコンテキストのラッパー
 type PacketTask struct {
@@ -87,14 +100,21 @@ func (s *ResultStore) Get(id uint32) (analyzer.AnalysisResult, bool) {
 }
 
 func main() {
-	// JSON構造化ログの初期化（Loki連携用）
+	// ┌─────────────────────────────────────────────────────────────────────────┐
+	// │ ② ロガー・OpenTelemetry・InfluxDBクライアントの初期化                   │
+	// │  ├─ [2-1] JSON構造化ログ（Loki連携）＆ シグナルハンドリング設定         │
+	// │  ├─ [2-2] OpenTelemetry（Tempo OTLPトレース）の初期化                   │
+	// │  └─ [2-3] InfluxDB v2 非同期バッチ書き込みクライアントの初期化          │
+	// └─────────────────────────────────────────────────────────────────────────┘
+
+	// ── [2-1] JSON構造化ログの初期化（Loki連携用） ──
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 	slog.SetDefault(logger)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	// OpenTelemetry (Tempo トレース) の初期化
+	// ── [2-2] OpenTelemetry (Tempo トレース) の初期化 ──
 	shutdownOTel, err := telemetry.InitOTel(ctx)
 	if err != nil {
 		slog.Warn("Failed to initialize OpenTelemetry (continuing without trace)", "error", err)
@@ -116,7 +136,7 @@ func main() {
 	influxOrg := getEnv("INFLUX_ORG", "iot-org")
 	influxBucket := getEnv("INFLUX_BUCKET", "motor-metrics")
 
-	// InfluxDB クライアント初期化
+	// ── [2-3] InfluxDB クライアント初期化（100件または100ms間隔で非同期フラッシュ） ──
 	client := influxdb2.NewClientWithOptions(influxURL, influxToken,
 		influxdb2.DefaultOptions().SetBatchSize(100).SetFlushInterval(100))
 	defer client.Close()
@@ -124,7 +144,15 @@ func main() {
 
 	resultStore := NewResultStore()
 
-	// デバイス1〜10用の専用ChannelとWorker Goroutineを10並列で起動
+	// ┌─────────────────────────────────────────────────────────────────────────┐
+	// │ ③ 並列Worker起動・監視API起動・UDPソケット開設                          │
+	// │  ├─ [3-1] デバイス1〜10専用のChannel(容量256)とWorkerを10並列で起動     │
+	// │  ├─ [3-2] Prometheusメトリクス＆サマリーAPI用HTTPサーバー起動 (:8081)   │
+	// │  ├─ [3-3] UDP受信ソケットのアドレス解決・開放 (:9000)                   │
+	// │  └─ [3-4] 1秒ごとのスループット・欠損数集計ログGoroutine起動            │
+	// └─────────────────────────────────────────────────────────────────────────┘
+
+	// ── [3-1] デバイス1〜10用の専用ChannelとWorker Goroutineを10並列で起動 ──
 	workerChans := make(map[uint32]chan PacketTask)
 	for id := uint32(1); id <= 10; id++ {
 		ch := make(chan PacketTask, 256)
@@ -132,10 +160,10 @@ func main() {
 		go runDeviceWorker(id, ch, writeAPI, resultStore, tracer)
 	}
 
-	// Grafana向け HTTP API & Prometheus /metrics (:8081)
+	// ── [3-2] Grafana向け HTTP API & Prometheus /metrics (:8081) ──
 	go startHTTPServer(apiPort, resultStore)
 
-	// UDP受信開始
+	// ── [3-3] UDP受信開始 ──
 	addr, err := net.ResolveUDPAddr("udp", listenPort)
 	if err != nil {
 		slog.Error("Failed to resolve UDP addr", "error", err)
@@ -153,7 +181,7 @@ func main() {
 	var recvCount, dropCount uint64
 	lastSeq := make(map[uint32]uint64)
 
-	// 1秒ごとのシステムメトリクス監視ログ
+	// ── [3-4] 1秒ごとのシステムメトリクス監視ログ（独立Goroutineで並行稼働） ──
 	go func() {
 		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
@@ -169,7 +197,13 @@ func main() {
 		}
 	}()
 
-	// 高速UDP受信・振分ループ
+	// ┌─────────────────────────────────────────────────────────────────────────┐
+	// │ ④ 高速UDP受信・欠損検知・スマートサンプリング・並列振り分けループ       │
+	// │  ├─ [4-1] sync.Poolからバッファ取得＆36バイトバイナリのデコード         │
+	// │  ├─ [4-2] 前回連番（lastSeq）との比較によるパケット欠損の即時検知       │
+	// │  ├─ [4-3] 1%サンプリング（100回に1回）でのTempoルートスパン開始         │
+	// │  └─ [4-4] select+defaultによるノンブロッキングWorker振り分け            │
+	// └─────────────────────────────────────────────────────────────────────────┘
 	for {
 		select {
 		case <-ctx.Done():
@@ -178,6 +212,7 @@ func main() {
 		default:
 		}
 
+		// ── [4-1] プールバッファでのUDP受信とバイナリデコード ──
 		buf := bufPool.Get().([]byte)
 		n, _, err := conn.ReadFromUDP(buf)
 		if err != nil {
@@ -191,7 +226,7 @@ func main() {
 				atomic.AddUint64(&recvCount, 1)
 				packetsReceivedTotal.Inc()
 
-				// シーケンス番号によるパケット欠損検知
+				// ── [4-2] シーケンス番号によるパケット欠損検知 ──
 				if prev, ok := lastSeq[pkt.DeviceID]; ok && pkt.SeqNum > prev+1 {
 					missed := pkt.SeqNum - prev - 1
 					atomic.AddUint64(&dropCount, missed)
@@ -199,11 +234,10 @@ func main() {
 				}
 				lastSeq[pkt.DeviceID] = pkt.SeqNum
 
-				// 1%サンプリング（100回に1回、かつ解析実行タイミングである10の倍数時）で分散トレースを開始
-				// 通常時は1%サンプリング、異常フラグあり(Flags != 0)の場合は100%トレース開始
+				// ── [4-3] 1%サンプリング（100回に1回、解析実行タイミング）で分散トレースを開始 ──
 				var taskCtx context.Context
 				var rootSpan trace.Span
-				if pkt.SeqNum%100 == 0 || (pkt.Flags != 0 && pkt.SeqNum%10 == 0) {
+				if pkt.SeqNum%100 == 0 {
 					taskCtx, rootSpan = tracer.Start(context.Background(), "process_telemetry_pipeline",
 						trace.WithAttributes(
 							attribute.Int("device.id", int(pkt.DeviceID)),
@@ -211,14 +245,14 @@ func main() {
 						),
 					)
 				}
-				////////////////////////////////////////////////////
+
 				task := PacketTask{
 					Packet: pkt,
 					Ctx:    taskCtx,
 					Span:   rootSpan,
 				}
 
-				// ノンブロッキングでデバイス別Workerへ転送
+				// ── [4-4] ノンブロッキングでデバイス別Workerへ転送（バッファ満杯時は即ドロップ） ──
 				select {
 				case workerChans[pkt.DeviceID] <- task:
 				default:
@@ -234,7 +268,13 @@ func main() {
 	}
 }
 
-// runDeviceWorker は各デバイス専用のリングバッファ保持・異常検知・RUL予測を実行する
+// ┌─────────────────────────────────────────────────────────────────────────┐
+// │ ⑤ デバイス別Worker（リングバッファ蓄積 ＆ 異常検知 ＆ DB保存）          │
+// │  ├─ [5-1] 直近256サンプル（2.56秒分）の振動波形リングバッファ更新       │
+// │  ├─ [5-2] 10Hz周期での統計解析（RMS/尖度/高周波/RUL）＆レイテンシ計測   │
+// │  ├─ [5-3] 異常検知時のJSON構造化WARNログ出力（5秒間のアラート抑制付き） │
+// │  └─ [5-4] InfluxDBへの時系列ポイント＆E2Eレイテンシ（µs）書き込み       │
+// └─────────────────────────────────────────────────────────────────────────┘
 func runDeviceWorker(deviceID uint32, ch <-chan PacketTask, writeAPI api.WriteAPI, store *ResultStore, tracer trace.Tracer) {
 	ringBuf := make([]float64, 0, analyzer.WindowSize)
 	var lastAlertTime time.Time
@@ -242,7 +282,7 @@ func runDeviceWorker(deviceID uint32, ch <-chan PacketTask, writeAPI api.WriteAP
 	for task := range ch {
 		pkt := task.Packet
 
-		// リングバッファに振動値を蓄積（最大256個）
+		// ── [5-1] リングバッファに振動値を蓄積（最大256個） ──
 		if len(ringBuf) >= analyzer.WindowSize {
 			copy(ringBuf, ringBuf[1:])
 			ringBuf[analyzer.WindowSize-1] = float64(pkt.Vibration)
@@ -250,9 +290,8 @@ func runDeviceWorker(deviceID uint32, ch <-chan PacketTask, writeAPI api.WriteAP
 			ringBuf = append(ringBuf, float64(pkt.Vibration))
 		}
 
-		// 100Hzのうち10回に1回（10Hz = 100ms間隔）で統計解析＆DB保存を実行
+		// ── [5-2] 100Hzのうち10回に1回（10Hz = 100ms間隔）で統計解析＆DB保存を実行 ──
 		if pkt.SeqNum%10 == 0 {
-			// トレース有効時は異常検知解析の子スパンを記録
 			var analysisSpan trace.Span
 			if task.Span != nil {
 				_, analysisSpan = tracer.Start(task.Ctx, "anomaly_and_rul_analysis")
@@ -272,11 +311,11 @@ func runDeviceWorker(deviceID uint32, ch <-chan PacketTask, writeAPI api.WriteAP
 
 			store.Update(deviceID, res)
 
-			// 異常検知時は構造化WARNログを出力（1デバイスあたり5秒に1回まで抑制）
+			// ── [5-3] 異常検知時は構造化WARNログを出力（1デバイスあたり5秒に1回まで抑制） ──
 			if res.Status == 2 && time.Since(lastAlertTime) > 5*time.Second {
 				lastAlertTime = time.Now()
 
-				// ★ここを追加：現在のスパンから trace_id を取得
+				// ★ここを追加：現在のスパンから trace_id を取
 				traceID := ""
 				if task.Span != nil && task.Span.SpanContext().HasTraceID() {
 					traceID = task.Span.SpanContext().TraceID().String()
@@ -290,11 +329,10 @@ func runDeviceWorker(deviceID uint32, ch <-chan PacketTask, writeAPI api.WriteAP
 					"kurtosis", res.Kurtosis,
 					"high_freq_energy", res.HighFreqEnergy,
 					"temp", pkt.Temp,
-					"trace_id", traceID, // ★ここを追加
 				)
 			}
 
-			// トレース有効時はInfluxDB書き込みの子スパンを記録
+			// ── [5-4] InfluxDB書き込み（E2Eレイテンシ算出＆Tempo子スパン記録） ──
 			var dbSpan trace.Span
 			if task.Span != nil {
 				_, dbSpan = tracer.Start(task.Ctx, "influxdb_write_point")
@@ -328,6 +366,11 @@ func runDeviceWorker(deviceID uint32, ch <-chan PacketTask, writeAPI api.WriteAP
 	}
 }
 
+// ┌─────────────────────────────────────────────────────────────────────────┐
+// │ ⑥ 内部HTTP API ＆ Prometheusメトリクス公開サーバー（:8081）             │
+// │  ├─ /metrics     ：Prometheusスクレイピング用エンドポイント             │
+// │  └─ /api/summary ：指定デバイスの最新解析結果JSON取得API                │
+// └─────────────────────────────────────────────────────────────────────────┘
 func startHTTPServer(port string, store *ResultStore) {
 	mux := http.NewServeMux()
 
