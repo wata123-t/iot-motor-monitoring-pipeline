@@ -23,8 +23,9 @@ Go言語の標準ライブラリとGoroutine/Channelを活かし、**毎秒1,000
 ## コア実装の解説（パーマリンク引用）
 
 ### 1. 36バイト固定長バイナリプロトコル（`pkg/protocol/packet.go`）
+https://github.com/wata123-t/iot-motor-monitoring-pipeline/blob/d78c3bed9712d6208ddb1165c973c0a8b3c0beac/03-go/pkg/protocol/packet.go#L59-L75
 
-※ここに `03-go/pkg/protocol/packet.go` の `Encode` / `Decode` 部分のパーマリンク（1行）を貼る
+https://github.com/wata123-t/iot-motor-monitoring-pipeline/blob/d78c3bed9712d6208ddb1165c973c0a8b3c0beac/03-go/pkg/protocol/packet.go#L37-L52
 
 * **メモリレイアウト**：`[0:4]DeviceID` / `[4:12]SeqNum` / `[12:20]TimestampNs` / `[20:24]RPM` / `[24:28]Vibration` / `[28:32]Temp` / `[32:36]Flags`
 * **設計意図**：JSONテキストではなく固定長バイナリで送受信することで、ネットワーク帯域を約1/4に削減し、リフレクションなしの高速デコードを実現しています。
