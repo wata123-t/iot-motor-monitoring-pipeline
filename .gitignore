@@ -1,0 +1,16 @@
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+
+# Go binaries
+03-go/com_go
+03-go/server
+03-go/simulator
+
+# OS / Editor
+.DS_Store
+.vscode/
+
