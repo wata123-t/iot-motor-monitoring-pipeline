@@ -4,6 +4,9 @@
 # │  ├─ 公開ポート   ：UDP :9000（テレメトリ受信）/ TCP :8081（メトリクス） │
 # │  └─ リソース制限 ：memory 256Mi / cpu 500m（t3.medium内での安定稼働）   │
 # └─────────────────────────────────────────────────────────────────────────┘
+
+data "aws_caller_identity" "current" {}
+
 resource "kubernetes_deployment" "iot_server" {
   metadata {
     name      = "iot-server"
@@ -25,7 +28,7 @@ resource "kubernetes_deployment" "iot_server" {
       spec {
         container {
           name              = "iot-server"
-          image             = "https://amazonaws.com"
+          image             = "${data.aws_caller_identity.current.account_id}.dkr.ecr.ap-northeast-1.amazonaws.com/iot-server:v3"
           image_pull_policy = "Always"
           port {
             container_port = 9000

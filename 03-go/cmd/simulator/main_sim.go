@@ -145,8 +145,7 @@ func main() {
 	// ── [3-2] 制御プレーン: 異常注入用のHTTP APIサーバー起動 (:8080) ──
 	go startControlAPI(stateMgr)
 
-	fmt.Printf("🚀 Edge Simulator v2 started. Sending 10 motors @ 100Hz to %s
-", targetAddr)
+	fmt.Printf("🚀 Edge Simulator v2 started. Sending 10 motors @ 100Hz to %s\n", targetAddr)
 
 	// ── [3-3] 10台のモーターGoroutineを起動（1msずつずらして送信タイミングを分散） ──
 	var wg sync.WaitGroup
@@ -183,11 +182,9 @@ func startControlAPI(stateMgr *StateManager) {
 			mode = ModeSpike
 		}
 		stateMgr.SetMode(uint32(id), mode)
-		fmt.Printf("⚠️ [FAULT INJECTED] Device %d set to mode: %s
-", id, mode)
+		fmt.Printf("⚠️ [FAULT INJECTED] Device %d set to mode: %s\n", id, mode)
 		w.WriteHeader(http.StatusOK)
-		fmt.Fprintf(w, "Device %d set to %s
-", id, mode)
+		fmt.Fprintf(w, "Device %d set to %s\n", id, mode)
 	})
 
 	// 正常復旧: POST /api/sim/reset?device_id=3
@@ -199,11 +196,9 @@ func startControlAPI(stateMgr *StateManager) {
 			return
 		}
 		stateMgr.SetMode(uint32(id), ModeNormal)
-		fmt.Printf("✅ [RESET] Device %d restored to normal
-", id)
+		fmt.Printf("✅ [RESET] Device %d restored to normal\n", id)
 		w.WriteHeader(http.StatusOK)
-		fmt.Fprintf(w, "Device %d reset to normal
-", id)
+		fmt.Fprintf(w, "Device %d reset to normal\n", id)
 	})
 
 	// 全台リセット: POST /api/sim/reset-all

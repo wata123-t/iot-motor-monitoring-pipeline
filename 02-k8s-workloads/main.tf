@@ -1,5 +1,5 @@
 # ┌─────────────────────────────────────────────────────────────────────────┐
-# │ ① Kubernetes プロバイダ ＆ 専用ネームスペース（iot-monitoring）         │
+# │ ① Kubernetes & AWS プロバイダ ＆ 専用ネームスペース（iot-monitoring）   │
 # │  ├─ 接続先設定 ：ローカルの ~/.kube/config（aws eks update-kubeconfig） │
 # │  └─ 論理分離   ：全ワークロードを iot-monitoring 名前空間へ集約         │
 # └─────────────────────────────────────────────────────────────────────────┘
@@ -9,11 +9,19 @@ terraform {
       source  = "hashicorp/kubernetes"
       version = "~> 2.30"
     }
+    aws = {
+      source  = "hashicorp/aws"
+      version = "~> 5.0"
+    }
   }
 }
 
 provider "kubernetes" {
   config_path = "~/.kube/config"
+}
+
+provider "aws" {
+  region = "ap-northeast-1"
 }
 
 resource "kubernetes_namespace" "iot" {

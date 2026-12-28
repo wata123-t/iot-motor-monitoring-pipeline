@@ -237,7 +237,7 @@ func main() {
 				// ── [4-3] 1%サンプリング（100回に1回、解析実行タイミング）で分散トレースを開始 ──
 				var taskCtx context.Context
 				var rootSpan trace.Span
-				if pkt.SeqNum%100 == 0 {
+				if pkt.SeqNum%100 == 0 || (pkt.Flags != 0 && pkt.SeqNum%10 == 0) {
 					taskCtx, rootSpan = tracer.Start(context.Background(), "process_telemetry_pipeline",
 						trace.WithAttributes(
 							attribute.Int("device.id", int(pkt.DeviceID)),
@@ -329,6 +329,7 @@ func runDeviceWorker(deviceID uint32, ch <-chan PacketTask, writeAPI api.WriteAP
 					"kurtosis", res.Kurtosis,
 					"high_freq_energy", res.HighFreqEnergy,
 					"temp", pkt.Temp,
+					"trace_id", traceID,
 				)
 			}
 
