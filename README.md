@@ -54,7 +54,7 @@ AWS_ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
 ECR_URI="${AWS_ACCOUNT_ID}.dkr.ecr.ap-northeast-1.amazonaws.com"
 
 aws ecr get-login-password --region ap-northeast-1 | docker login --username AWS --password-stdin \${ECR_URI}
-docker build -f Dockerfile.server -t \${ECR_URI}/iot-server:v3 .
+docker build -f Dockerfile.server -t ${ECR_URI}/iot-server:v3 .
 docker push ${ECR_URI}/iot-server:v3
 ```
 
