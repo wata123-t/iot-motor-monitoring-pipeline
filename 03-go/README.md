@@ -18,6 +18,18 @@ Go言語の標準ライブラリとGoroutine/Channelを活かし、**毎秒1,000
     └── protocol/packet.go      # 36バイト固定長バイナリのBig Endianエンコード/デコード
 ```
 
+## パッケージ構成と詳細ドキュメント
+
+各モジュールの処理フローやブロック別の詳細解説は、ソースコードと同階層の `README.md` にまとめています。
+
+| パッケージ / ファイル | 役割・主な技術要素 | 詳細ドキュメント |
+| :--- | :--- | :--- |
+| **`pkg/protocol/packet.go`** | **共通バイナリプロトコル**（36B固定長 / Big Endian / ゼロアロケーション） | [pkg/protocol/README.md](./pkg/protocol/README.md) |
+| **`cmd/simulator/main_sim.go`** | **エッジシミュレーター**（100Hz並行送信 / NLB動的DNS追従 / 異常注入API） | [cmd/simulator/README.md](./cmd/simulator/README.md) |
+| **`cmd/server/main_serv.go`** | **クラウド解析サーバー**（`sync.Pool` / 10並列Worker / OTel計装 / InfluxDB） | [cmd/server/README.md](./cmd/server/README.md) |
+| **`internal/analyzer/analyzer.go`** | **統計異常検知エンジン**（RMS / 尖度 / 高周波エネルギー / RUL推計） | [internal/analyzer/README.md](./internal/analyzer/README.md) |
+| **`internal/telemetry/otel.go`** | **OpenTelemetry計装**（Prometheus `/metrics` ＆ Tempo OTLP gRPC連携） | [internal/telemetry/README.md](./internal/telemetry/README.md) |
+
 ---
 
 ## コア実装の解説（パーマリンク引用）
