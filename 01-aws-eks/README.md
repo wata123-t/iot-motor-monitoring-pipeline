@@ -21,8 +21,6 @@ Terraform（AWS Provider v5）を用いて、本番運用を意識したネッ�
 
 https://github.com/wata123-t/iot-motor-monitoring-pipeline/blob/284e575c139f6f2cf0e07e38b62990c651ba7ed1/01-aws-eks/main.tf#L42-L56
 
-### コスト最適化を意識したマルチAZネットワーク設計
-
 EKSの構築要件である「複数AZ構成」を満たしつつ、高額になりがちなNAT Gatewayの台数を1台に絞ることで検証コストを最小化しています。
 
 * **2AZ構成（`1a`, `1c`）の必須要件**
