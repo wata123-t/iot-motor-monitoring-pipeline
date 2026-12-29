@@ -11,27 +11,6 @@
 
 ![image.png](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/4239579/e7305230-b5ff-4288-b861-205b8f2a251c.png)
 
-```mermaid
-graph LR
-    subgraph Edge["エッジ側（ローカル Linux PC）"]
-        Sim["Go Simulator<br/>10台 × 100Hz = 1,000 pkt/s"]
-    end
-
-    subgraph AWS["クラウド側（AWS EKS / ap-northeast-1）"]
-        NLB["AWS NLB<br/>(UDP :9000)"]
-        Serv["Go Server<br/>10並列Worker + 異常解析"]
-        Influx["InfluxDB v2<br/>時系列センサーDB"]
-        LGTM["LGTM Stack<br/>Prometheus / Loki / Tempo"]
-        Grafana["Grafana<br/>工場監視 & SRE画面"]
-    end
-
-    Sim -- "36B Binary / UDP" --> NLB
-    NLB --> Serv
-    Serv -- "10Hz 統計/RUL" --> Influx
-    Serv -- "Metrics / Logs / Traces" --> LGTM
-    Influx --> Grafana
-    LGTM --> Grafana
-```
 
 ---
 
