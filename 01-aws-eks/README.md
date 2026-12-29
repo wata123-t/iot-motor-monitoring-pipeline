@@ -21,8 +21,16 @@ Terraform（AWS Provider v5）を用いて、本番運用を意識したネッ�
 
 https://github.com/wata123-t/iot-motor-monitoring-pipeline/blob/284e575c139f6f2cf0e07e38b62990c651ba7ed1/01-aws-eks/main.tf#L42-L56
 
-> [!TIP]
-> **設計のポイント**：EKSの要件を満たすため2AZ（`1a`, `1c`）を構成しつつ、`single_nat_gateway = true` を指定することでNAT Gatewayの2重課金を回避しています。
+### コスト最適化を意識したマルチAZネットワーク設計
+
+EKSの構築要件である「複数AZ構成」を満たしつつ、高額になりがちなNAT Gatewayの台数を1台に絞ることで検証コストを最小化しています。
+
+* **2AZ構成（`1a`, `1c`）の必須要件**
+  Amazon EKSの仕様上、可用性を担保するために最低2つの異なるアベイラビリティゾーン（AZ）のサブネット指定が必須となっています。
+* **NAT Gatewayの2重課金リスク**
+  Private Subnet内のノードが外部（ECRなど）と通信するにはNAT Gatewayが必要ですが、標準設定で2AZを構築すると各AZに1台ずつ（計2台）作成され、固定費が2倍になります。
+* **`single_nat_gateway = true` によるコスト削減**
+  TerraformのVPCモジュールで本オプションを有効化することで、2つのAZ間で1台のNAT Gatewayを共有する構成とし、EKSの要件を守りながらNAT Gatewayの維持費を半分に抑えています。
 
 ### 2. EKSクラスターとノードグループ構成
 
