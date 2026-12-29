@@ -32,14 +32,14 @@ https://github.com/wata123-t/iot-motor-monitoring-pipeline/blob/d78c3bed9712d620
 
 ### 2. AWS NLBのIP変動に追従する動的DNS解決（`cmd/simulator/main_sim.go`）
 
-※ここに `03-go/cmd/simulator/main_sim.go` の `DynamicUDPTarget` 部分のパーマリンク（1行）を貼る
+https://github.com/wata123-t/iot-motor-monitoring-pipeline/blob/3647b43b79fe477d14d0368649ffbe19c8527e81/03-go/cmd/simulator/main_sim.go#L70-L117
 
 > [!TIP]
 > **実運用を見据えた工夫**：`net.DialUDP` で接続先を固定すると、AWS NLBのIPが切り替わった際にパケットが到達しなくなります。本実装では非接続ソケット（`ListenUDP`）と30秒ごとの非同期DNS再解決を組み合わせ、無停止で追従します。
 
 ### 3. ゼロアロケーション受信と10並列Worker振り分け（`cmd/server/main_serv.go`）
 
-※ここに `03-go/cmd/server/main_serv.go` のメイン受信ループ（`④`）のパーマリンク（1行）を貼る
+https://github.com/wata123-t/iot-motor-monitoring-pipeline/blob/3647b43b79fe477d14d0368649ffbe19c8527e81/03-go/cmd/server/main_serv.go#L200-L269
 
 * **`sync.Pool` によるGC抑制**：36バイトの受信スライスを使い回すことで、毎秒1,000回の受信でもヒープ割り当てを最小限に抑えています。
 * **非ブロッキング振り分け**：`select` + `default` により、万が一特定デバイスのキューが満杯になっても受信スレッド全体を止めず、ドロップ数をメトリクスへ計上します。
@@ -47,7 +47,7 @@ https://github.com/wata123-t/iot-motor-monitoring-pipeline/blob/d78c3bed9712d620
 
 ### 4. リアルタイム統計異常検知と余寿命（RUL）推計（`internal/analyzer/analyzer.go`）
 
-※ここに `03-go/internal/analyzer/analyzer.go` の `Analyze` 関数のパーマリンク（1行）を貼る
+https://github.com/wata123-t/iot-motor-monitoring-pipeline/blob/3647b43b79fe477d14d0368649ffbe19c8527e81/03-go/internal/analyzer/analyzer.go#L32-L99
 
 * 直近256サンプル（2.56秒分）の振動波形から **実効値（RMS）・尖度（Kurtosis）・高周波エネルギー（隣接差分）** を1パスで算出し、温度と組み合わせて異常スコア（0.0〜1.0）と余寿命（RUL）を推計します。
 
