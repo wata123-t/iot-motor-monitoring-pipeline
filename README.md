@@ -9,6 +9,8 @@
 
 ## システム全体アーキテクチャ
 
+![image.png](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/4239579/e7305230-b5ff-4288-b861-205b8f2a251c.png)
+
 ```mermaid
 graph LR
     subgraph Edge["エッジ側（ローカル Linux PC）"]
