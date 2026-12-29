@@ -51,11 +51,11 @@ aws eks update-kubeconfig --region ap-northeast-1 --name iot-monitoring-cluster
 ```bash
 cd ../03-go
 AWS_ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
-ECR_URI="\${AWS_ACCOUNT_ID}.dkr.ecr.ap-northeast-1.amazonaws.com"
+ECR_URI="${AWS_ACCOUNT_ID}.dkr.ecr.ap-northeast-1.amazonaws.com"
 
 aws ecr get-login-password --region ap-northeast-1 | docker login --username AWS --password-stdin \${ECR_URI}
 docker build -f Dockerfile.server -t \${ECR_URI}/iot-server:v3 .
-docker push \${ECR_URI}/iot-server:v3
+docker push ${ECR_URI}/iot-server:v3
 ```
 
 ### Step 3：Kubernetesワークロード・LGTM基盤の展開
@@ -71,10 +71,10 @@ kubectl get svc -n iot-monitoring
 ### Step 4：エッジシミュレーター起動 ＆ 異常注入テスト
 ```bash
 cd ../03-go
-NLB_DNS=\$(kubectl get svc iot-server-svc -n iot-monitoring -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+NLB_DNS=$(kubectl get svc iot-server-svc -n iot-monitoring -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
 
 # エッジシミュレーター起動（別ターミナルで実行）
-TARGET_UDP_ADDR="\${NLB_DNS}:9000" go run ./cmd/simulator/main_sim.go
+TARGET_UDP_ADDR="${NLB_DNS}:9000" go run ./cmd/simulator/main_sim.go
 
 # モーター3号機にベアリング摩耗異常を注入
 curl -X POST "http://localhost:8080/api/sim/fault?device_id=3&type=bearing"
