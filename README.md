@@ -35,52 +35,135 @@
 
 ---
 
-## クイックスタート（デプロイ〜動作確認手順）
+## クイックスタート（デプロイ手順 ＆ 動作確認）
 
-### Step 1：AWS基盤（VPC / EKS / ECR）の構築
+ローカルPCでのDockerイメージビルドから、AWS EKSの構築、ワークロードの展開、エッジ側シミュレーターの起動、そして異常注入テストまでの一連の手順です。
+
+## 1. Dockerイメージのビルド
+
+まず、エッジ側のシミュレーター（`iot-simulator:v2`）とクラウド側の解析サーバー（`iot-server:v3`）のコンテナイメージをビルドします。
+
 ```bash
-cd 01-aws-eks
+cd ./03-go/
+
+# エッジ側シミュレーターのビルド
+docker build --no-cache -f Dockerfile.simulator -t iot-simulator:v2 .
+
+# クラウド側解析サーバーのビルド
+docker build --no-cache -f Dockerfile.server -t iot-server:v3 .
+```
+
+## 2. AWSインフラの構築（Terraform 第1段階）
+
+VPC、Amazon EKSクラスター（`iot-monitoring-cluster`）、およびECRリポジトリを構築します（完了まで約10〜15分かかります）。
+
+```bash
+cd ../01-aws-eks/terraform/
 terraform init
 terraform apply -auto-approve
+```
 
-# kubectlの接続先をEKSへ切り替え
+## 3. kubectl接続設定 ＆ ECRへのイメージプッシュ
+
+構築したEKSクラスターへローカルの `kubectl` を接続し、クラウド側サーバーのイメージをAmazon ECRへプッシュします。
+
+```bash
+# 1. kubectl の接続先を AWS EKS に切り替え
 aws eks update-kubeconfig --region ap-northeast-1 --name iot-monitoring-cluster
+
+# 2. ECRへログイン（<AWS_ACCOUNT_ID> はご自身の12桁のIDに置換）
+aws ecr get-login-password --region ap-northeast-1 | \
+  docker login --username AWS --password-stdin <AWS_ACCOUNT_ID>.dkr.ecr.ap-northeast-1.amazonaws.com
+
+# 3. タグ付けとプッシュ（iot-server）
+docker tag iot-server:v3 <AWS_ACCOUNT_ID>.dkr.ecr.ap-northeast-1.amazonaws.com/iot-server:v3
+docker push <AWS_ACCOUNT_ID>.dkr.ecr.ap-northeast-1.amazonaws.com/iot-server:v3
 ```
 
-### Step 2：サーバーイメージのビルド ＆ ECRプッシュ
-```bash
-cd ../03-go
-AWS_ACCOUNT_ID=\$(aws sts get-caller-identity --query Account --output text)
-ECR_URI="${AWS_ACCOUNT_ID}.dkr.ecr.ap-northeast-1.amazonaws.com"
+> **💡 アプリ修正時の反映コマンド**
+> Goのコードを変更してイメージを再プッシュした際は、以下のコマンドでPodをローリング再起動できます（`image_pull_policy = "Always"` のため最新イメージが取得されます）。
+> ```bash
+> kubectl rollout restart deployment/iot-server -n iot-monitoring
+> ```
 
-aws ecr get-login-password --region ap-northeast-1 | docker login --username AWS --password-stdin \${ECR_URI}
-docker build -f Dockerfile.server -t ${ECR_URI}/iot-server:v3 .
-docker push ${ECR_URI}/iot-server:v3
-```
+## 4. Kubernetesワークロード ＆ 監視基盤の展開（Terraform 第2段階）
 
-### Step 3：Kubernetesワークロード・LGTM基盤の展開
+EKS上に解析サーバー、UDP用NLB、InfluxDB v2、LGTMスタック（Prometheus / Tempo / Loki / Promtail）、およびGrafanaを一括デプロイします。
+
 ```bash
-cd ../02-k8s-workloads
+cd ../../02-k8s-workloads/terraform/
 terraform init
 terraform apply -auto-approve
+```
 
-# 外部公開エンドポイント（NLBとGrafana）の確認
+デプロイ完了後、外部公開用のエンドポイント（`EXTERNAL-IP`）を確認します。
+
+```bash
 kubectl get svc -n iot-monitoring
 ```
 
-### Step 4：エッジシミュレーター起動 ＆ 異常注入テスト
+*   **`iot-server-svc`（UDP :9000）**：エッジシミュレーターの送信先（NLBのDNS名）として使用
+*   **`grafana-svc`（TCP :3000）**：ブラウザからダッシュボードを閲覧するURLとして使用
+
+## 5. エッジシミュレーターの起動 ＆ Grafana確認
+
+ローカルのLinux PC上でエッジシミュレーターのコンテナを起動し、先ほど取得した **NLBのDNS名（ポート9000）** 宛てに100HzのUDPデータ送信を開始します。
+
 ```bash
-cd ../03-go
-NLB_DNS=$(kubectl get svc iot-server-svc -n iot-monitoring -o jsonpath='{.status.loadBalancer.ingress[0].hostname}')
+docker run --rm -p 8080:8080 \
+  -e TARGET_UDP_ADDR="<iot-server-svcのEXTERNAL-IP>:9000" \
+  iot-simulator:v2
+```
 
-# エッジシミュレーター起動（別ターミナルで実行）
-TARGET_UDP_ADDR="${NLB_DNS}:9000" go run ./cmd/simulator/main_sim.go
+続いて、ブラウザから以下のURLへアクセスすると、プロビジョニング済みのGrafanaダッシュボードが表示されます（初期ログインID / パスワード：`admin` / `admin`）。
 
-# モーター3号機にベアリング摩耗異常を注入
+```text
+http://<grafana-svcのEXTERNAL-IP>:3000
+```
+
+### 🖼️ ダッシュボード表示イメージ（正常稼働時）
+> ※ここに工場俯瞰ダッシュボード（`factory-dashboard`）やSREダッシュボード（`sre-dashboard`）のスクリーンショットを貼り付けます。
+> `![Grafana正常稼働時のダッシュボード](画像URLをここに挿入)`
+
+## 6. 異常注入テスト（リアルタイム故障シミュレーション）
+
+エッジシミュレーターが公開しているHTTP制御API（`:8080`）をローカルから叩き、特定のモーター（例：3号機）に擬似的な故障を発生させてクラウド側の検知挙動を確認します。
+
+```bash
+# 1. 突発スパイク（spike）を3号機に注入する（0.5秒ごとに激しい衝撃振動を発生）
+curl -X POST "http://localhost:8080/api/sim/fault?device_id=3&type=spike"
+
+# 2. ベアリング摩耗（bearing）を3号機に注入する（38Hzの高周波振動＋温度上昇）
 curl -X POST "http://localhost:8080/api/sim/fault?device_id=3&type=bearing"
 
-# 全台を正常状態へ復旧
+# 3. 正常状態に戻す（リセット）
+# 3号機だけを正常に戻す場合
+curl -X POST "http://localhost:8080/api/sim/reset?device_id=3"
+
+# 1〜10号機の全台を一括で正常に戻す場合
 curl -X POST "http://localhost:8080/api/sim/reset-all"
+
+# 4. 現在の全モーターの設定状態を確認する
+curl "http://localhost:8080/api/sim/status"
+```
+
+### 🖼️ 異常検知 ＆ Loki→Tempo トレース連携イメージ
+> ※異常注入後にGrafana上でステータスが「×異常」に変わり、Lokiログの `trace_id` からTempoのトレース画面へ遷移したスクリーンショットを貼り付けます。
+> `![異常検知とトレース連携](画像URLをここに挿入)`
+
+##　7. クリーンアップ（リソースの完全削除）
+
+検証終了後は、不要なAWS課金を防ぐためにリソースを削除します。
+**必ず「K8sワークロード（NLB/LBの解放）」を先に削除してから、「AWS基盤（EKS/VPC）」を削除してください。**
+
+```bash
+# 1. 先に Kubernetes ワークロードとロードバランサー（NLB / LB）を削除
+cd ./02-k8s-workloads/terraform/
+terraform destroy -auto-approve
+
+# 2. ロードバランサーの解放完了後、EKS クラスターと VPC・ECR を一括削除
+cd ../../01-aws-eks/terraform/
+terraform destroy -auto-approve
 ```
 
 > [!IMPORTANT]
