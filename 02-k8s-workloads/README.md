@@ -27,10 +27,6 @@ EKSクラスター（またはローカル検証用の `kind`）に対し、`has
 * **UDP通信を受け付けるAWS NLBの自動プロビジョニング**：一般的なALB（HTTP/HTTPS専用）ではUDPを扱えないため、Serviceのアノテーションに `"service.beta.kubernetes.io/aws-load-balancer-type" = "nlb"` を指定し、ポート `9000/UDP` を受け付けるNetwork Load Balancerを自動生成しています。
 * **外部公開ポートと内部監視ポートの分離**：外部エッジ向けには `LoadBalancer`（UDP :9000）を公開し、Prometheusがメトリクスを収集する `/metrics`（TCP :8081）はクラスター内部限定の `ClusterIP` に分離してセキュリティを保っています。
 
-#### 🖼️ コード図解（`./02-k8s-workloads/terraform/iot-apps.tf`）
-> ※ここに `iot-apps.tf` のコードブロック図解画像を貼り付けます。
-> `![iot-apps.tfコード図解](画像URLをここに挿入)`
-
 #### 🔍 処理ブロック別解説
 * **① `kubernetes_deployment.iot_server`**：ECR上の最新イメージ（`v3`）を指定し、UDP `:9000` と TCP `:8081` を開放した解析サーバーPodをデプロイします（メモリ上限 `256Mi` / CPU `500m`）。
 * **② `kubernetes_service.iot_server`**：外部エッジからのUDPパケットをPodへルーティングするNLBを作成します。
@@ -69,10 +65,6 @@ EKSクラスター（またはローカル検証用の `kind`）に対し、`has
 * **Grafanaの高速起動チューニング**：環境変数でSQLiteのWALモード有効化（`GF_DATABASE_WAL=true`）や外部アップデート確認の無効化を設定し、Pod起動時間を大幅に短縮しています。
 * **ログイン即監視できる完全プロビジョニング**：`datasources.yaml` と2種類のダッシュボードJSON（`factory-dashboard.json`, `sre-dashboard.json`）を `kubernetes_config_map` に格納してコンテナ内の規定ディレクトリへマウントすることで、デプロイ直後からすべてのグラフが描画された状態になります。
 * **Loki → Tempo のワンクリック相関リンク**：`datasources.yaml` の Loki 設定内に `derivedFields`（正規表現 `"trace_id":"(\w+)"`）を定義しているため、異常検知ログの `trace_id` をクリックするだけで該当リクエストの分散トレース画面へ直接ジャンプできます。
-
-#### 🖼️ コード図解（`./02-k8s-workloads/terraform/grafana-provisioning.tf`）
-> ※ここに `grafana-provisioning.tf` のコードブロック図解画像を貼り付けます。
-> `![grafana-provisioning.tfコード図解](画像URLをここに挿入)`
 
 #### 🔍 処理ブロック別解説
 * **① `main_2.tf`**：`iot-monitoring` Namespaceの作成、Grafana Deployment（`grafana/grafana:11.3.0`）、およびブラウザからアクセスするための `LoadBalancer` Service（ポート `3000`）を定義しています。
