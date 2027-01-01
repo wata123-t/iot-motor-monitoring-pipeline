@@ -122,8 +122,9 @@ http://<grafana-svcのEXTERNAL-IP>:3000
 ```
 
 ### 🖼️ ダッシュボード表示イメージ（正常稼働時）
-> ※ここに工場俯瞰ダッシュボード（`factory-dashboard`）やSREダッシュボード（`sre-dashboard`）のスクリーンショットを貼り付けます。
-> `![Grafana正常稼働時のダッシュボード](画像URLをここに挿入)`
+![正常_Motor_2.JPG](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/4239579/316f6455-7a1c-461b-996e-78caedfc030b.jpeg)
+
+![正常_Sre_2.JPG](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/4239579/4a2d037a-ef3f-4abf-b4da-e0a899f5044e.jpeg)
 
 ## 6. 異常注入テスト（リアルタイム故障シミュレーション）
 
@@ -148,8 +149,14 @@ curl "http://localhost:8080/api/sim/status"
 ```
 
 ### 🖼️ 異常検知 ＆ Loki→Tempo トレース連携イメージ
-> ※異常注入後にGrafana上でステータスが「×異常」に変わり、Lokiログの `trace_id` からTempoのトレース画面へ遷移したスクリーンショットを貼り付けます。
-> `![異常検知とトレース連携](画像URLをここに挿入)`
+
+
+![異常_Motor.JPG](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/4239579/30f2b8e6-9eea-495e-8c94-8482ca2b5b85.jpeg)
+
+![異常_Sre.JPG](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/4239579/96cd0868-41f2-4b63-aa57-20c30b1eaec7.jpeg)
+
+
+![Tempo.JPG](https://qiita-image-store.s3.ap-northeast-1.amazonaws.com/0/4239579/58d3ca15-44b3-4134-827c-b968e6889e44.jpeg)
 
 ##　7. クリーンアップ（リソースの完全削除）
 
